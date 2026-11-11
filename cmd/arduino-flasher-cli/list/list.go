@@ -36,8 +36,8 @@ func NewListCmd() *cobra.Command {
 Images are listed together in one table by default. With --additional-url,
 official images are combined in one section, followed by each additional source
 marked unofficial/unvalidated. Each table includes all matching boards and OSes.
-The argument selects a board, and --os a distribution. LATEST still means newest
-across all sources for that board and OS.
+The argument selects a board, and --os a distribution. LATEST marks the newest
+image within each source for that board and OS.
 `,
 		Args: cobra.MaximumNArgs(1),
 		Example: " " + os.Args[0] + " list\n" +
@@ -77,12 +77,18 @@ func runListCommand(ctx context.Context, boardID string, imageOs string, additio
 	}
 
 	result := listResult{board: board, showSources: len(additionalURLs) > 0}
+	type imageLine struct{ source, board, os string }
+	seen := map[imageLine]bool{}
+	// Fetch is newest first, so the first image of each source/board/OS is latest.
 	for _, r := range all.Filter(imageOs, board.ID) {
+		line := imageLine{r.SourceURL, r.Board, r.OS}
+		latest := !seen[line]
+		seen[line] = true
 		result.Releases = append(result.Releases, listRelease{
 			Version:   r.Version,
 			Board:     r.Board,
 			Os:        r.OS,
-			Latest:    r.Latest,
+			Latest:    latest,
 			Url:       r.Url,
 			Sha256:    r.Sha256,
 			SourceURL: r.SourceURL,
@@ -109,7 +115,7 @@ type listRelease struct {
 	Board   string `json:"board"`
 	// Os is the distribution as the index named it. Empty when it named none.
 	Os string `json:"os,omitempty"`
-	// Latest is whether this is the most recent of its board and distribution.
+	// Latest is the most recent image for its source, board and distribution.
 	Latest bool `json:"latest"`
 	// Url and Sha256 are where the archive is published, to fetch it without
 	// going through the flash command.
@@ -175,7 +181,7 @@ func (lr listResult) String() string {
 		}
 		sections = append(sections, heading+"\n"+groups[key].renderTable())
 	}
-	return strings.Join(sections, "\n\n") + "\n\n" + i18n.Tr("LATEST is calculated across all sources for each board and distribution.")
+	return strings.Join(sections, "\n\n") + "\n\n" + i18n.Tr("LATEST marks the newest image per source, board and distribution.")
 }
 
 func displaySourceURL(raw string) string {
